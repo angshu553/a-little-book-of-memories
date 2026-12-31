@@ -503,11 +503,11 @@ function MonthPage({ month, memories, totalCount, onAdd, onEdit, onOpen, onMonth
             {totalCount < 12 && <button className="add-photo-card" onClick={onAdd}><span className="add-photo-icon"><Plus size={20} /></span><span>Add another moment</span><small>{12 - totalCount} {12 - totalCount === 1 ? "photo" : "photos"} remaining</small></button>}
           </div>
           <aside className="gallery-margin">
-            <span className="margin-label">THIS MONTH, IN PRINT</span>
-            <strong>{String(memories.length).padStart(2, "0")}<i> / 12</i></strong>
-            <p>Each little detail<br />belongs to this page.</p>
+            <span className="margin-label">{MONTHS[month].toUpperCase()} · CHAPTER</span>
+            <strong>{MONTH_MARKS[month]}<i> / 12</i></strong>
+            <p>{String(memories.length).padStart(2, "0")} {memories.length === 1 ? "photograph" : "photographs"} saved this month.</p>
             <span className="margin-star">✳</span>
-            <div className="margin-film"><i /><i /><i /><i /><i /><i /></div>
+            <div className="margin-film" role="img" aria-label={`${MONTHS[month]} film strip`}><i /><i /><i /><i /><i /><i /></div>
           </aside>
         </div>
       )}
