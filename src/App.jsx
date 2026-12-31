@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight,
-  CircleHelp, ImagePlus, Maximize2, Menu, Music2, Pause, Pencil, Play, Plus,
-  Sparkles, Trash2, Upload, Volume2, X,
+  ArrowRight, BookOpen, ChevronLeft, ChevronRight, ImagePlus, Maximize2,
+  Menu, Music2, Pause, Pencil, Play, Sparkles, Volume2, X,
 } from "lucide-react";
 import cuteStickerUrl from "../cute sticker/cheek kissing.webp";
 import {
@@ -15,7 +14,6 @@ const MONTHS = [
 ];
 const MONTH_MARKS = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"];
 const BASE_URL = import.meta.env.BASE_URL;
-const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
 async function fetchMemoryBundle() {
   const response = await fetch(`${BASE_URL}memories.json`);
@@ -51,7 +49,6 @@ function App() {
   const [newYearLetter, setNewYearLetter] = useState("");
   const [notes, setNotes] = useState([]);
   const [section, setSection] = useState("months");
-  const [modal, setModal] = useState(null);
   const [lightbox, setLightbox] = useState(null);
   const [error, setError] = useState("");
   const [musicUrl, setMusicUrl] = useState("");
@@ -61,7 +58,6 @@ function App() {
   const [volume, setVolume] = useState(0.65);
   const [mobileMenu, setMobileMenu] = useState(false);
   const audioRef = useRef(null);
-  const musicInputRef = useRef(null);
   const autoplayAttemptedRef = useRef(false);
 
   useEffect(() => {
@@ -154,58 +150,6 @@ function App() {
   );
   const totalCount = memories.length;
 
-  function persistNotes(next) {
-    try {
-      localStorage.setItem("memory-book-notes", JSON.stringify(next));
-      setNotes(next);
-      return true;
-    } catch (saveError) {
-      setError(`Your note could not be saved: ${saveError.message}`);
-      return false;
-    }
-  }
-
-  async function savePhoto(formData) {
-    if (totalCount >= 12) {
-      setError("This book has room for exactly 12 photographs. Delete a photo before adding another.");
-      return;
-    }
-    if (!formData.file) {
-      setError("Choose a photograph to save this memory.");
-      return;
-    }
-    try {
-      const image = new Blob([await formData.file.arrayBuffer()], { type: formData.file.type });
-      const nextMemory = {
-        id: uid(),
-        month: Number(formData.month),
-        year: formData.year.trim(),
-        caption: formData.caption.trim(),
-        date: formData.date,
-        description: formData.description.trim(),
-        image,
-      };
-      if (!nextMemory.image) {
-        setError("Choose a photograph to save this memory.");
-        return;
-      }
-
-      await saveMemory(nextMemory);
-      setMemories((current) => [...current, nextMemory]);
-      setMonth(nextMemory.month);
-      setSection("months");
-      setModal(null);
-      setError("");
-    } catch (saveError) {
-      setError(`The photograph could not be saved: ${saveError.message}`);
-    }
-  }
-
-  function saveNote(formData) {
-    const next = [{ id: uid(), text: formData.text.trim(), createdAt: new Date().toISOString() }, ...notes];
-    if (persistNotes(next)) setModal(null);
-  }
-
   function selectSection(next) {
     setSection(next);
     setMobileMenu(false);
@@ -223,11 +167,23 @@ function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function openFromMusicWelcome() {
+    setOpened(true);
+    if (!audioRef.current || !musicUrl) return;
+
+    audioRef.current.play().then(() => {
+      setAutoplayBlocked(false);
+    }).catch((playError) => {
+      if (playError.name === "NotAllowedError") {
+        setAutoplayBlocked(true);
+        return;
+      }
+      setError(`The background music could not be played: ${playError.message}`);
+    });
+  }
+
   async function toggleMusic() {
-    if (!audioRef.current || !musicUrl) {
-      musicInputRef.current?.click();
-      return;
-    }
+    if (!audioRef.current || !musicUrl) return;
     if (playing) {
       audioRef.current.pause();
       setPlaying(false);
@@ -245,33 +201,10 @@ function App() {
     }
   }
 
-  async function handleMusicFile(event) {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      if (musicUrl?.startsWith("blob:")) URL.revokeObjectURL(musicUrl);
-      const audio = new Blob([await file.arrayBuffer()], { type: file.type });
-      autoplayAttemptedRef.current = false;
-      setMusicUrl(URL.createObjectURL(audio));
-      setMusicName(file.name);
-      setAutoplayBlocked(false);
-      await saveKeepsake({ key: "background-music", audio, name: file.name });
-    } catch (saveError) {
-      setError(`The background music could not be saved on this device: ${saveError.message}`);
-    } finally {
-      input.value = "";
-    }
-  }
-
-  function formatDate(date) {
-    if (!date) return "";
-    return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
-  }
-
   return (
     <div className={`app-shell ${opened ? "is-open" : ""}`}>
-      {!opened && <Welcome onOpen={() => setOpened(true)} onOpenChapter={openCoverChapter} onPlayMusic={toggleMusic} musicReady={Boolean(musicUrl)} autoplayBlocked={autoplayBlocked} />}
+      {!opened && <Welcome onOpen={() => setOpened(true)} onOpenChapter={openCoverChapter} />}
+      {!opened && autoplayBlocked && musicUrl && <MusicWelcomeOverlay onOpen={openFromMusicWelcome} />}
       <div className={`book-layout ${opened ? "book-visible" : ""}`}>
         <aside className={`sidebar ${mobileMenu ? "sidebar-expanded" : ""}`}>
           <div className="brand-lockup">
@@ -310,8 +243,7 @@ function App() {
             <div className="breadcrumb"><span>MY SCRAPBOOK</span><span className="breadcrumb-dot">/</span><span>{section === "months" ? MONTHS[month].toUpperCase() : section === "final" ? "HAPPY NEW YEAR" : section.toUpperCase()}</span></div>
             <div className="topbar-actions">
               <div className="year-pill"><span className="year-dot" /> MY YEAR IN LITTLE THINGS</div>
-              <button className={`music-button ${autoplayBlocked ? "music-autoplay-blocked" : ""}`} onClick={toggleMusic} title={musicName || "Choose background music"} aria-label={playing ? "Pause music" : musicUrl ? "Play music" : "Add background music"}><span className={`music-icon ${playing ? "music-playing" : ""}`}>{playing ? <Pause size={14} /> : musicUrl ? <Play size={14} /> : <Music2 size={14} />}</span><span>{playing ? "Pause music" : musicUrl ? "Play Music" : "Add music"}</span></button>
-              <input ref={musicInputRef} className="visually-hidden" type="file" accept="audio/*" onChange={handleMusicFile} />
+              <button className={`music-button ${autoplayBlocked ? "music-autoplay-blocked" : ""}`} onClick={toggleMusic} title={musicName || "Background music"} aria-label={playing ? "Pause music" : "Play music"} disabled={!musicUrl}><span className={`music-icon ${playing ? "music-playing" : ""}`}>{playing ? <Pause size={14} /> : musicUrl ? <Play size={14} /> : <Music2 size={14} />}</span><span>{playing ? "Pause music" : musicUrl ? "Play Music" : "Music unavailable"}</span></button>
               {musicUrl && <audio ref={audioRef} src={musicUrl} loop preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => setError("The background music file could not be loaded.")} />}
               <div className="volume-control"><Volume2 size={14} /><input type="range" min="0" max="1" step="0.05" value={volume} aria-label="Music volume" onChange={(event) => setVolume(Number(event.target.value))} /></div>
             </div>
@@ -323,14 +255,12 @@ function App() {
             <MonthPage
               month={month}
               memories={visibleMemories}
-              totalCount={totalCount}
-              onAdd={() => setModal({ type: "photo" })}
               onOpen={(memory) => setLightbox(memory)}
               onMonth={setMonth}
               onFinal={() => selectSection("final")}
             />
           )}
-          {section === "notes" && <NotesPage notes={notes} onAdd={() => setModal({ type: "note" })} onDelete={(note) => persistNotes(notes.filter((item) => item.id !== note.id))} />}
+          {section === "notes" && <NotesPage notes={notes} />}
           {section === "final" && <NewYearPage
             letter={newYearLetter}
             onBack={() => { setMonth(11); selectSection("months"); }}
@@ -340,22 +270,15 @@ function App() {
         </main>
       </div>
 
-      {modal && (
-        <Modal onClose={() => setModal(null)}>
-          {modal.type === "photo" && <PhotoForm key={`new-${month}`} month={month} onSave={savePhoto} onClose={() => setModal(null)} />}
-          {modal.type === "note" && <NoteForm onSave={saveNote} onClose={() => setModal(null)} />}
-        </Modal>
-      )}
       {lightbox && <Lightbox memory={lightbox} onClose={() => setLightbox(null)} />}
     </div>
   );
 }
 
-function Welcome({ onOpen, onOpenChapter, onPlayMusic, musicReady, autoplayBlocked }) {
+function Welcome({ onOpen, onOpenChapter }) {
   return (
     <section className="welcome-screen">
       <div className="welcome-grain" />
-      {musicReady && autoplayBlocked && <button className="welcome-music-button" onClick={onPlayMusic}><Music2 size={14} /> Play Music</button>}
       <div className="welcome-topline"><span className="cover-wordmark"><BookOpen size={17} /> A LITTLE BOOK OF MEMORIES</span><span>PERSONAL ARCHIVE &nbsp;·&nbsp; VOL. 01</span></div>
       <div className="welcome-content">
         <div className="cover-copy">
@@ -406,7 +329,18 @@ function Welcome({ onOpen, onOpenChapter, onPlayMusic, musicReady, autoplayBlock
   );
 }
 
-function MonthPage({ month, memories, totalCount, onAdd, onOpen, onMonth, onFinal }) {
+function MusicWelcomeOverlay({ onOpen }) {
+  return (
+    <button className="music-welcome-overlay" type="button" onClick={onOpen} aria-label="Tap to open your memories and start the music">
+      <span className="music-welcome-ornament" aria-hidden="true">✳</span>
+      <span className="music-welcome-title">A Little Book of Memories</span>
+      <span className="music-welcome-hint">Tap to open your memories ♡</span>
+      <span className="music-welcome-ornament" aria-hidden="true">✳</span>
+    </button>
+  );
+}
+
+function MonthPage({ month, memories, onOpen, onMonth, onFinal }) {
   const monthYear = memories.find((memory) => memory.year)?.year || new Date().getFullYear();
   return (
     <div className="content-wrap page-enter">
@@ -424,14 +358,11 @@ function MonthPage({ month, memories, totalCount, onAdd, onOpen, onMonth, onFina
               <div className="mount-inner">
                 <div className="mount-mark"><ImagePlus size={22} strokeWidth={1.2} /></div>
                 <span className="mount-title">A place for<br />your {MONTHS[month]} moment</span>
-                <span className="mount-subtitle">Add your own photograph to begin this page</span>
+                <span className="mount-subtitle">A page for the moments worth keeping</span>
               </div>
               <span className="mount-corner corner-top-left">✳</span><span className="mount-corner corner-bottom-right">✳</span>
             </div>
             <div className="mount-footer"><span>NO. {MONTH_MARKS[month]} / 12</span><span>THE MEMORY WILL GO HERE</span></div>
-            {totalCount >= 12
-              ? <p className="limit-message">All 12 photographs are in the book. Move or remove one to make room.</p>
-              : <button className="primary-button mount-add-button" onClick={onAdd}><Plus size={16} /> Add this month’s photograph <ArrowRight size={15} /></button>}
           </div>
           <aside className="month-margin">
             <span className="margin-label">A NOTE TO SELF</span>
@@ -446,7 +377,6 @@ function MonthPage({ month, memories, totalCount, onAdd, onOpen, onMonth, onFina
         <div className="month-gallery-layout">
           <div className="photo-grid">
             {memories.map((memory, index) => <PhotoCard key={memory.id} memory={memory} index={index} onOpen={() => onOpen(memory)} />)}
-            {totalCount < 12 && <button className="add-photo-card" onClick={onAdd}><span className="add-photo-icon"><Plus size={20} /></span><span>Add another moment</span><small>{12 - totalCount} {12 - totalCount === 1 ? "photo" : "photos"} remaining</small></button>}
           </div>
           <aside className="gallery-margin">
             <span className="margin-label">{MONTHS[month].toUpperCase()} · CHAPTER</span>
@@ -528,71 +458,14 @@ function formatShortDate(date) {
   return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-function NotesPage({ notes, onAdd, onDelete }) {
+function NotesPage({ notes }) {
   return (
     <div className="content-wrap page-enter">
       <p className="eyebrow">THINGS I WANT TO REMEMBER</p>
       <div className="section-title-row"><div><h1>Little notes<span className="heading-period">.</span></h1><p className="section-description">A place for the words that don't belong anywhere else.</p></div></div>
-      {notes.length ? <div className="notes-grid">{notes.map((note, index) => <article className={`note-card note-color-${index % 3}`} key={note.id}><span className="note-mark">“</span><p>{note.text}</p><div className="note-card-footer"><span>{new Date(note.createdAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</span><button onClick={() => onDelete(note)} aria-label="Delete note"><Trash2 size={14} /></button></div></article>)}</div> : <div className="simple-empty"><span className="simple-empty-icon"><Pencil size={21} /></span><h2>A blank page, just for you.</h2><p>Save a thought, a small memory, or a few words to come back to.</p><button className="text-button" onClick={onAdd}>Write your first note <ArrowRight size={15} /></button></div>}
+      {notes.length ? <div className="notes-grid">{notes.map((note, index) => <article className={`note-card note-color-${index % 3}`} key={note.id}><span className="note-mark">“</span><p>{note.text}</p><div className="note-card-footer"><span>{new Date(note.createdAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</span></div></article>)}</div> : <div className="simple-empty"><span className="simple-empty-icon"><Pencil size={21} /></span><h2>A blank page, waiting to be filled.</h2><p>This little collection has no notes yet.</p></div>}
     </div>
   );
-}
-
-function Modal({ children, onClose }) {
-  useEffect(() => {
-    function onKeyDown(event) { if (event.key === "Escape") onClose(); }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="modal-panel">{children}</div></div>;
-}
-
-function PhotoForm({ month, onSave, onClose }) {
-  const [file, setFile] = useState(null);
-  const [localError, setLocalError] = useState("");
-  const [photoMonth, setPhotoMonth] = useState(month);
-  const [caption, setCaption] = useState("");
-  const [date, setDate] = useState("");
-  const [year, setYear] = useState(String(new Date().getFullYear()));
-  const [description, setDescription] = useState("");
-  const preview = useObjectUrl(file);
-
-  function handleFile(event) {
-    const nextFile = event.target.files?.[0];
-    if (!nextFile) return;
-    if (!nextFile.type.startsWith("image/")) {
-      setLocalError("Please choose an image file.");
-      event.target.value = "";
-      return;
-    }
-    setFile(nextFile);
-    setLocalError("");
-  }
-
-  return (
-    <form className="form-content" onSubmit={(event) => { event.preventDefault(); onSave({ file, month: photoMonth, caption, date, year, description }); }}>
-      <div className="modal-heading"><div><p className="eyebrow">SAVE THIS LITTLE MOMENT</p><h2>Add a photograph</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button></div>
-      <label className="upload-zone">
-        {preview ? <img className="upload-preview" src={preview} alt="Selected photograph preview" /> : <><span className="upload-icon"><Upload size={19} /></span><strong>Choose a photograph</strong><small>Original image, just as it is</small></>}
-        <span className="upload-change">{preview ? "Choose a different photo" : "Browse your device"}</span>
-        <input type="file" accept="image/*" onChange={handleFile} required />
-      </label>
-      <div className="form-grid">
-        <label className="form-field"><span>ASSIGN TO MONTH <i>*</i></span><div className="select-wrap"><select value={photoMonth} onChange={(event) => setPhotoMonth(Number(event.target.value))}>{MONTHS.map((name, index) => <option value={index} key={name}>{name}</option>)}</select><ChevronDown size={15} /></div></label>
-        <label className="form-field"><span>YEAR</span><input value={year} onChange={(event) => setYear(event.target.value)} placeholder={String(new Date().getFullYear())} maxLength="4" /></label>
-        <label className="form-field form-full"><span>CAPTION</span><input value={caption} onChange={(event) => setCaption(event.target.value)} placeholder="The afternoon we got lost..." maxLength="100" /></label>
-        <label className="form-field"><span>WHEN IT HAPPENED</span><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-        <label className="form-field form-full"><span>A LITTLE MORE (OPTIONAL)</span><textarea rows="3" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What do you want to remember about this?" maxLength="500" /></label>
-      </div>
-      {localError && <p className="form-error">{localError}</p>}
-      <div className="form-actions"><span><CircleHelp size={14} /> Saved only on this device</span><button className="primary-button" type="submit"><Check size={15} /> Keep this memory</button></div>
-    </form>
-  );
-}
-
-function NoteForm({ onSave, onClose }) {
-  const [text, setText] = useState("");
-  return <form className="form-content" onSubmit={(event) => { event.preventDefault(); if (text.trim()) onSave({ text }); }}><div className="modal-heading"><div><p className="eyebrow">A FEW WORDS TO KEEP</p><h2>Write a little note</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button></div><label className="form-field"><span>YOUR THOUGHT</span><textarea className="note-textarea" rows="6" autoFocus value={text} onChange={(event) => setText(event.target.value)} placeholder="Some things are too small to say out loud, but too good to forget..." maxLength="1000" /></label><div className="form-actions"><span><Pencil size={14} /> Your own words, kept safe</span><button className="primary-button" type="submit"><Check size={15} /> Keep this note</button></div></form>;
 }
 
 function Lightbox({ memory, onClose }) {
