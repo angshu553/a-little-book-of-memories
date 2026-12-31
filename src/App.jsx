@@ -13,10 +13,11 @@ const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 const MONTH_MARKS = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"];
+const BASE_URL = import.meta.env.BASE_URL;
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
 async function fetchMemoryBundle() {
-  const response = await fetch("/memories.json");
+  const response = await fetch(`${BASE_URL}memories.json`);
   if (!response.ok) throw new Error("The published memory collection could not be loaded.");
   const bundle = await response.json();
   if (!Array.isArray(bundle.memories) || bundle.memories.length !== 12) {
@@ -73,7 +74,8 @@ function App() {
       const bundle = await fetchMemoryBundle();
       const importedMemories = [];
       for (const metadata of bundle.memories) {
-        const response = await fetch(metadata.image);
+        const imagePath = `${BASE_URL}${metadata.image.replace(/^\/+/, "")}`;
+        const response = await fetch(imagePath);
         if (!response.ok) throw new Error(`The ${MONTHS[metadata.month]} photograph could not be loaded.`);
         const memory = { ...metadata, image: await response.blob() };
         await saveMemory(memory);
@@ -100,10 +102,11 @@ function App() {
         setMusicName(savedMusic.name || "Background music");
         setMusicUrl(URL.createObjectURL(savedMusic.audio));
       } else {
-        const response = await fetch("/music.mp3", { method: "HEAD" });
+        const musicPath = `${BASE_URL}music.mp3`;
+        const response = await fetch(musicPath, { method: "HEAD" });
         if (response.ok && response.headers.get("content-type")?.startsWith("audio/")) {
           setMusicName("Background music");
-          setMusicUrl("/music.mp3");
+          setMusicUrl(musicPath);
         }
       }
     }).catch((loadError) => {
