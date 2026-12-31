@@ -4,8 +4,9 @@ import {
   CircleHelp, ImagePlus, Maximize2, Menu, Music2, Pause, Pencil, Play, Plus,
   Sparkles, Trash2, Upload, Volume2, X,
 } from "lucide-react";
+import cuteStickerUrl from "../cute sticker/cheek kissing.webp";
 import {
-  deleteKeepsake, deleteMemory, getKeepsakes, getMemories, saveKeepsake, saveMemory,
+  getKeepsakes, getMemories, saveKeepsake, saveMemory,
 } from "./storage.js";
 
 const MONTHS = [
@@ -48,7 +49,6 @@ function App() {
   const [month, setMonth] = useState(0);
   const [memories, setMemories] = useState([]);
   const [newYearLetter, setNewYearLetter] = useState("");
-  const [newYearSticker, setNewYearSticker] = useState(null);
   const [notes, setNotes] = useState([]);
   const [section, setSection] = useState("months");
   const [modal, setModal] = useState(null);
@@ -95,8 +95,6 @@ function App() {
         }
       }
       setNewYearLetter(letter?.value || "");
-      setNewYearSticker(items.find((item) => item.key === "new-year-sticker")?.image || null);
-
       const savedMusic = items.find((item) => item.key === "background-music");
       if (savedMusic?.audio instanceof Blob) {
         setMusicName(savedMusic.name || "Background music");
@@ -168,17 +166,18 @@ function App() {
   }
 
   async function savePhoto(formData) {
-    const editing = modal?.memory;
-    if (!editing && totalCount >= 12) {
+    if (totalCount >= 12) {
       setError("This book has room for exactly 12 photographs. Delete a photo before adding another.");
       return;
     }
+    if (!formData.file) {
+      setError("Choose a photograph to save this memory.");
+      return;
+    }
     try {
-      const image = formData.file
-        ? new Blob([await formData.file.arrayBuffer()], { type: formData.file.type })
-        : editing?.image;
+      const image = new Blob([await formData.file.arrayBuffer()], { type: formData.file.type });
       const nextMemory = {
-        id: editing?.id || uid(),
+        id: uid(),
         month: Number(formData.month),
         year: formData.year.trim(),
         caption: formData.caption.trim(),
@@ -192,9 +191,7 @@ function App() {
       }
 
       await saveMemory(nextMemory);
-      setMemories((current) => editing
-        ? current.map((memory) => memory.id === editing.id ? nextMemory : memory)
-        : [...current, nextMemory]);
+      setMemories((current) => [...current, nextMemory]);
       setMonth(nextMemory.month);
       setSection("months");
       setModal(null);
@@ -204,62 +201,25 @@ function App() {
     }
   }
 
-  async function removePhoto(memory) {
-    if (!window.confirm("Remove this photograph and its details from the book?")) return;
-    try {
-      await deleteMemory(memory.id);
-      setMemories((current) => current.filter((item) => item.id !== memory.id));
-      setLightbox(null);
-    } catch (deleteError) {
-      setError(`The photograph could not be deleted: ${deleteError.message}`);
-    }
-  }
-
-  async function saveNewYearLetter(value) {
-    try {
-      await saveKeepsake({ key: "new-year-letter", value });
-      setNewYearLetter(value);
-      setError("");
-      return true;
-    } catch (saveError) {
-      setError(`Your New Year letter could not be saved: ${saveError.message}`);
-      return false;
-    }
-  }
-
-  async function saveNewYearSticker(file) {
-    try {
-      const image = new Blob([await file.arrayBuffer()], { type: file.type });
-      await saveKeepsake({ key: "new-year-sticker", image });
-      setNewYearSticker(image);
-      setError("");
-      return true;
-    } catch (saveError) {
-      setError(`Your New Year sticker could not be saved: ${saveError.message}`);
-      return false;
-    }
-  }
-
-  async function restoreNewYearSticker() {
-    try {
-      await deleteKeepsake("new-year-sticker");
-      setNewYearSticker(null);
-      setError("");
-    } catch (removeError) {
-      setError(`Your original sticker could not be restored: ${removeError.message}`);
-    }
-  }
-
-  function saveNote(formData, existing) {
-    const next = existing
-      ? notes.map((note) => note.id === existing.id ? { ...existing, text: formData.text.trim() } : note)
-      : [{ id: uid(), text: formData.text.trim(), createdAt: new Date().toISOString() }, ...notes];
+  function saveNote(formData) {
+    const next = [{ id: uid(), text: formData.text.trim(), createdAt: new Date().toISOString() }, ...notes];
     if (persistNotes(next)) setModal(null);
   }
 
   function selectSection(next) {
     setSection(next);
     setMobileMenu(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function openCoverChapter(chapter) {
+    if (chapter === MONTHS.length) {
+      setSection("final");
+    } else {
+      setMonth(chapter);
+      setSection("months");
+    }
+    setOpened(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -311,7 +271,7 @@ function App() {
 
   return (
     <div className={`app-shell ${opened ? "is-open" : ""}`}>
-      {!opened && <Welcome onOpen={() => setOpened(true)} onPlayMusic={toggleMusic} musicReady={Boolean(musicUrl)} autoplayBlocked={autoplayBlocked} />}
+      {!opened && <Welcome onOpen={() => setOpened(true)} onOpenChapter={openCoverChapter} onPlayMusic={toggleMusic} musicReady={Boolean(musicUrl)} autoplayBlocked={autoplayBlocked} />}
       <div className={`book-layout ${opened ? "book-visible" : ""}`}>
         <aside className={`sidebar ${mobileMenu ? "sidebar-expanded" : ""}`}>
           <div className="brand-lockup">
@@ -365,19 +325,14 @@ function App() {
               memories={visibleMemories}
               totalCount={totalCount}
               onAdd={() => setModal({ type: "photo" })}
-              onEdit={(memory) => setModal({ type: "photo", memory })}
               onOpen={(memory) => setLightbox(memory)}
               onMonth={setMonth}
               onFinal={() => selectSection("final")}
             />
           )}
-          {section === "notes" && <NotesPage notes={notes} onAdd={() => setModal({ type: "note" })} onEdit={(note) => setModal({ type: "note", note })} onDelete={(note) => persistNotes(notes.filter((item) => item.id !== note.id))} />}
+          {section === "notes" && <NotesPage notes={notes} onAdd={() => setModal({ type: "note" })} onDelete={(note) => persistNotes(notes.filter((item) => item.id !== note.id))} />}
           {section === "final" && <NewYearPage
             letter={newYearLetter}
-            sticker={newYearSticker}
-            onSaveLetter={saveNewYearLetter}
-            onSaveSticker={saveNewYearSticker}
-            onRestoreSticker={restoreNewYearSticker}
             onBack={() => { setMonth(11); selectSection("months"); }}
           />}
 
@@ -387,26 +342,16 @@ function App() {
 
       {modal && (
         <Modal onClose={() => setModal(null)}>
-          {modal.type === "photo" && <PhotoForm key={modal.memory?.id || `new-${month}`} memory={modal.memory} month={month} onSave={savePhoto} onClose={() => setModal(null)} />}
-          {modal.type === "note" && <NoteForm note={modal.note} onSave={saveNote} onClose={() => setModal(null)} />}
+          {modal.type === "photo" && <PhotoForm key={`new-${month}`} month={month} onSave={savePhoto} onClose={() => setModal(null)} />}
+          {modal.type === "note" && <NoteForm onSave={saveNote} onClose={() => setModal(null)} />}
         </Modal>
       )}
-      {lightbox && <Lightbox memory={lightbox} onClose={() => setLightbox(null)} onEdit={() => { setModal({ type: "photo", memory: lightbox }); setLightbox(null); }} onDelete={() => removePhoto(lightbox)} onMove={async (nextMonth) => {
-        const moved = { ...lightbox, month: Number(nextMonth) };
-        try {
-          await saveMemory(moved);
-          setMemories((current) => current.map((item) => item.id === moved.id ? moved : item));
-          setMonth(moved.month);
-          setLightbox(null);
-        } catch (moveError) {
-          setError(`The photograph could not be moved: ${moveError.message}`);
-        }
-      }} />}
+      {lightbox && <Lightbox memory={lightbox} onClose={() => setLightbox(null)} />}
     </div>
   );
 }
 
-function Welcome({ onOpen, onPlayMusic, musicReady, autoplayBlocked }) {
+function Welcome({ onOpen, onOpenChapter, onPlayMusic, musicReady, autoplayBlocked }) {
   return (
     <section className="welcome-screen">
       <div className="welcome-grain" />
@@ -426,11 +371,11 @@ function Welcome({ onOpen, onPlayMusic, musicReady, autoplayBlocked }) {
             {MONTHS.map((name, index) => <span key={name}><i>{MONTH_MARKS[index]}</i>{name.slice(0, 3)}</span>)}
           </div>
         </div>
-        <div className="cover-art" aria-hidden="true">
-          <div className="cover-tape tape-one" />
-          <div className="cover-tape tape-two" />
-          <div className="cover-page-back" />
-          <div className="cover-spread">
+        <div className="cover-art">
+          <div className="cover-tape tape-one" aria-hidden="true" />
+          <div className="cover-tape tape-two" aria-hidden="true" />
+          <div className="cover-page-back" aria-hidden="true" />
+          <div className="cover-spread" aria-hidden="true">
             <div className="spread-spine"><span>OUR YEAR</span><span>✳</span><span>VOLUME ONE</span></div>
             <div className="spread-page">
               <span className="spread-overline">COLLECTED IN LITTLE MOMENTS</span>
@@ -446,13 +391,14 @@ function Welcome({ onOpen, onPlayMusic, musicReady, autoplayBlocked }) {
               <span className="spread-caption">A year worth keeping close.</span>
             </div>
           </div>
-          <div className="cover-stamp"><span>12</span><small>CHAPTERS<br />ONE YEAR</small></div>
-          <div className="cover-side-note">made of<br />little things</div>
-          <div className="cover-film">
-            <span>01</span><span>02</span><span>03</span><span>04</span>
-            <div className="film-window"><i /><i /><i /><i /></div>
-            <span>05</span><span>06</span><span>07</span><span>08</span>
-          </div>
+          <div className="cover-stamp" role="img" aria-label="12 chapters, one year"><span>12</span><small>CHAPTERS<br />ONE YEAR</small></div>
+          <div className="cover-side-note" aria-hidden="true">made of<br />little things</div>
+          <nav className="cover-film" aria-label="Scrapbook chapter navigation">
+            {MONTHS.map((name, index) => (
+              <button key={name} type="button" className="cover-film-item" onClick={() => onOpenChapter(index)} aria-label={`Open ${name} chapter`} title={name}>{MONTH_MARKS[index]}</button>
+            ))}
+            <button type="button" className="cover-film-item cover-film-new-year" onClick={() => onOpenChapter(MONTHS.length)} aria-label="Open Happy New Year final chapter" title="Happy New Year">NY</button>
+          </nav>
         </div>
       </div>
       <div className="welcome-bottom"><span>GATHERED WITH CARE</span><span className="welcome-ornament">— &nbsp; ✳ &nbsp; —</span><span>KEPT CLOSE, ALWAYS</span></div>
@@ -460,7 +406,7 @@ function Welcome({ onOpen, onPlayMusic, musicReady, autoplayBlocked }) {
   );
 }
 
-function MonthPage({ month, memories, totalCount, onAdd, onEdit, onOpen, onMonth, onFinal }) {
+function MonthPage({ month, memories, totalCount, onAdd, onOpen, onMonth, onFinal }) {
   const monthYear = memories.find((memory) => memory.year)?.year || new Date().getFullYear();
   return (
     <div className="content-wrap page-enter">
@@ -499,7 +445,7 @@ function MonthPage({ month, memories, totalCount, onAdd, onEdit, onOpen, onMonth
       ) : (
         <div className="month-gallery-layout">
           <div className="photo-grid">
-            {memories.map((memory, index) => <PhotoCard key={memory.id} memory={memory} index={index} onOpen={() => onOpen(memory)} onEdit={() => onEdit(memory)} />)}
+            {memories.map((memory, index) => <PhotoCard key={memory.id} memory={memory} index={index} onOpen={() => onOpen(memory)} />)}
             {totalCount < 12 && <button className="add-photo-card" onClick={onAdd}><span className="add-photo-icon"><Plus size={20} /></span><span>Add another moment</span><small>{12 - totalCount} {12 - totalCount === 1 ? "photo" : "photos"} remaining</small></button>}
           </div>
           <aside className="gallery-margin">
@@ -516,39 +462,7 @@ function MonthPage({ month, memories, totalCount, onAdd, onEdit, onOpen, onMonth
   );
 }
 
-function NewYearPage({ letter, sticker, onSaveLetter, onSaveSticker, onRestoreSticker, onBack }) {
-  const [editing, setEditing] = useState(!letter);
-  const [draft, setDraft] = useState(letter);
-  const [savingLetter, setSavingLetter] = useState(false);
-  const [stickerError, setStickerError] = useState("");
-  const stickerInputRef = useRef(null);
-  const stickerUrl = useObjectUrl(sticker);
-
-  useEffect(() => {
-    setDraft(letter);
-    if (letter) setEditing(false);
-  }, [letter]);
-
-  async function saveLetter() {
-    setSavingLetter(true);
-    const saved = await onSaveLetter(draft);
-    setSavingLetter(false);
-    if (saved) setEditing(false);
-  }
-
-  async function changeSticker(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    if (!["image/png", "image/webp"].includes(file.type)) {
-      setStickerError("Please choose a PNG or WebP sticker.");
-      event.target.value = "";
-      return;
-    }
-    const saved = await onSaveSticker(file);
-    setStickerError(saved ? "" : "The sticker could not be saved. Please try again.");
-    event.target.value = "";
-  }
-
+function NewYearPage({ letter, onBack }) {
   return (
     <div className="content-wrap page-enter final-chapter">
       <div className="final-back-row"><button className="text-button" onClick={onBack}><ChevronLeft size={15} /> Back to December</button><span>THE LAST PAGE &nbsp;·&nbsp; CHAPTER 13</span></div>
@@ -567,27 +481,11 @@ function NewYearPage({ letter, sticker, onSaveLetter, onSaveSticker, onRestoreSt
         <div className="letter-meta"><span>✳ &nbsp; A NOTE TO KEEP</span><span>FOR THE YEAR AHEAD</span></div>
         <h2 id="heart-letter-title">A Little Something <em>From My Heart</em></h2>
         <div className="letter-rule"><span>✳</span></div>
-        {editing ? (
-          <div className="letter-editor">
-            <label htmlFor="new-year-letter">YOUR LETTER</label>
-            <textarea
-              id="new-year-letter"
-              rows="10"
-              maxLength={12000}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder="Write your own letter here. Leave a blank line between paragraphs..."
-            />
-            <div className="letter-editor-footer"><span>{draft.length.toLocaleString()} / 12,000 characters · Line breaks are kept</span><div><button className="letter-cancel" onClick={() => { setDraft(letter); setEditing(false); }} disabled={!letter}>Cancel</button><button className="primary-button" onClick={saveLetter} disabled={savingLetter}><Check size={15} /> {savingLetter ? "Saving..." : "Save my letter"}</button></div></div>
-          </div>
-        ) : (
-          <div className="letter-reading">
-            {letter
-              ? <p className="letter-body">{letter}</p>
-              : <p className="letter-placeholder">Your words will live here, just as you write them.</p>}
-            <button className="letter-edit-button" onClick={() => { setDraft(letter); setEditing(true); }}><Pencil size={14} /> {letter ? "Edit my letter" : "Write my letter"}</button>
-          </div>
-        )}
+        <div className="letter-reading">
+          {letter
+            ? <p className="letter-body">{letter}</p>
+            : <p className="letter-placeholder">Your words will live here, just as you write them.</p>}
+        </div>
         <div className="letter-signoff"><span>WITH LOVE, ALWAYS</span><span>✳</span></div>
       </section>
 
@@ -595,17 +493,8 @@ function NewYearPage({ letter, sticker, onSaveLetter, onSaveSticker, onRestoreSt
         <div className="sticker-intro"><span className="sticker-overline">ONE LAST LITTLE SURPRISE</span><h2 id="sticker-heading">Tucked in for you</h2><p>A tiny keepsake to finish this chapter.</p></div>
         <div className="sticker-stage">
           <div className="sticker-rays" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>
-          <div className="sticker-art">
-            {stickerUrl ? <img src={stickerUrl} alt="Your uploaded New Year sticker" /> : <NewYearSticker />}
-          </div>
+          <div className="sticker-art"><NewYearSticker /></div>
           <span className="sticker-tag">A LITTLE GOOD LUCK</span>
-        </div>
-        <div className="sticker-controls">
-          <button className="sticker-replace-button" onClick={() => stickerInputRef.current?.click()}><Upload size={14} /> {sticker ? "Replace with my sticker" : "Add my own sticker"}</button>
-          {sticker && <button className="sticker-reset-button" onClick={onRestoreSticker}>Restore the little star</button>}
-          <input ref={stickerInputRef} className="visually-hidden" type="file" accept="image/png,image/webp,.png,.webp" onChange={changeSticker} />
-          {stickerError && <p className="form-error" role="alert">{stickerError}</p>}
-          <p>PNG or WebP · Stays on this device</p>
         </div>
         <p className="final-caption">And that's another little chapter to remember. <span>✨</span></p>
       </section>
@@ -615,23 +504,10 @@ function NewYearPage({ letter, sticker, onSaveLetter, onSaveSticker, onRestoreSt
 }
 
 function NewYearSticker() {
-  return (
-    <svg viewBox="0 0 220 220" role="img" aria-label="A smiling little star sticker">
-      <path d="m110 13 24 48 53 8-38 38 9 54-48-25-48 25 9-54-38-38 53-8z" fill="#e7c879" stroke="#fffaf0" strokeWidth="12" strokeLinejoin="round" />
-      <path d="M74 106c0-22 16-39 36-39s36 17 36 39v19c0 20-16 36-36 36s-36-16-36-36z" fill="#fff3d4" stroke="#9e8453" strokeWidth="3" />
-      <circle cx="95" cy="111" r="3.5" fill="#454235" />
-      <circle cx="125" cy="111" r="3.5" fill="#454235" />
-      <path d="M101 124q9 10 18 0" fill="none" stroke="#705a3f" strokeWidth="3" strokeLinecap="round" />
-      <ellipse cx="85" cy="122" rx="6" ry="3.5" fill="#d78c75" opacity=".7" />
-      <ellipse cx="135" cy="122" rx="6" ry="3.5" fill="#d78c75" opacity=".7" />
-      <path d="M91 153q19 15 38 0" fill="none" stroke="#9e8453" strokeWidth="4" strokeLinecap="round" />
-      <path d="m150 78 4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z" fill="#fffaf0" stroke="#c6a85e" strokeWidth="1.5" />
-      <path d="m64 82 3 6 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z" fill="#fffaf0" stroke="#c6a85e" strokeWidth="1.5" />
-    </svg>
-  );
+  return <img src={cuteStickerUrl} alt="A cute cheek-kissing sticker" />;
 }
 
-function PhotoCard({ memory, index, onOpen, onEdit }) {
+function PhotoCard({ memory, index, onOpen }) {
   const imageUrl = useObjectUrl(memory.image);
   return (
     <article className={`photo-card photo-card-${index % 3}`}>
@@ -643,7 +519,6 @@ function PhotoCard({ memory, index, onOpen, onEdit }) {
         <button className="photo-caption" onClick={onOpen}>{memory.caption || "A little moment"}</button>
         {memory.date && <span className="photo-date">{formatShortDate(memory.date)}</span>}
         {memory.description && <p className="photo-description">{memory.description}</p>}
-        <button className="edit-photo" onClick={onEdit} aria-label="Edit photograph details"><Pencil size={13} /></button>
       </div>
     </article>
   );
@@ -653,12 +528,12 @@ function formatShortDate(date) {
   return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-function NotesPage({ notes, onAdd, onEdit, onDelete }) {
+function NotesPage({ notes, onAdd, onDelete }) {
   return (
     <div className="content-wrap page-enter">
       <p className="eyebrow">THINGS I WANT TO REMEMBER</p>
-      <div className="section-title-row"><div><h1>Little notes<span className="heading-period">.</span></h1><p className="section-description">A place for the words that don't belong anywhere else.</p></div><button className="primary-button" onClick={onAdd}><Plus size={16} /> Write a note</button></div>
-      {notes.length ? <div className="notes-grid">{notes.map((note, index) => <article className={`note-card note-color-${index % 3}`} key={note.id}><span className="note-mark">“</span><p>{note.text}</p><div className="note-card-footer"><span>{new Date(note.createdAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</span><div><button onClick={() => onEdit(note)} aria-label="Edit note"><Pencil size={14} /></button><button onClick={() => onDelete(note)} aria-label="Delete note"><Trash2 size={14} /></button></div></div></article>)}</div> : <div className="simple-empty"><span className="simple-empty-icon"><Pencil size={21} /></span><h2>A blank page, just for you.</h2><p>Save a thought, a small memory, or a few words to come back to.</p><button className="text-button" onClick={onAdd}>Write your first note <ArrowRight size={15} /></button></div>}
+      <div className="section-title-row"><div><h1>Little notes<span className="heading-period">.</span></h1><p className="section-description">A place for the words that don't belong anywhere else.</p></div></div>
+      {notes.length ? <div className="notes-grid">{notes.map((note, index) => <article className={`note-card note-color-${index % 3}`} key={note.id}><span className="note-mark">“</span><p>{note.text}</p><div className="note-card-footer"><span>{new Date(note.createdAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</span><button onClick={() => onDelete(note)} aria-label="Delete note"><Trash2 size={14} /></button></div></article>)}</div> : <div className="simple-empty"><span className="simple-empty-icon"><Pencil size={21} /></span><h2>A blank page, just for you.</h2><p>Save a thought, a small memory, or a few words to come back to.</p><button className="text-button" onClick={onAdd}>Write your first note <ArrowRight size={15} /></button></div>}
     </div>
   );
 }
@@ -672,15 +547,15 @@ function Modal({ children, onClose }) {
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="modal-panel">{children}</div></div>;
 }
 
-function PhotoForm({ memory, month, onSave, onClose }) {
+function PhotoForm({ month, onSave, onClose }) {
   const [file, setFile] = useState(null);
   const [localError, setLocalError] = useState("");
-  const [photoMonth, setPhotoMonth] = useState(memory?.month ?? month);
-  const [caption, setCaption] = useState(memory?.caption || "");
-  const [date, setDate] = useState(memory?.date || "");
-  const [year, setYear] = useState(memory?.year || String(new Date().getFullYear()));
-  const [description, setDescription] = useState(memory?.description || "");
-  const preview = useObjectUrl(file || memory?.image);
+  const [photoMonth, setPhotoMonth] = useState(month);
+  const [caption, setCaption] = useState("");
+  const [date, setDate] = useState("");
+  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const [description, setDescription] = useState("");
+  const preview = useObjectUrl(file);
 
   function handleFile(event) {
     const nextFile = event.target.files?.[0];
@@ -696,11 +571,11 @@ function PhotoForm({ memory, month, onSave, onClose }) {
 
   return (
     <form className="form-content" onSubmit={(event) => { event.preventDefault(); onSave({ file, month: photoMonth, caption, date, year, description }); }}>
-      <div className="modal-heading"><div><p className="eyebrow">{memory ? "MAKE IT JUST RIGHT" : "SAVE THIS LITTLE MOMENT"}</p><h2>{memory ? "Edit photograph" : "Add a photograph"}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button></div>
+      <div className="modal-heading"><div><p className="eyebrow">SAVE THIS LITTLE MOMENT</p><h2>Add a photograph</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button></div>
       <label className="upload-zone">
         {preview ? <img className="upload-preview" src={preview} alt="Selected photograph preview" /> : <><span className="upload-icon"><Upload size={19} /></span><strong>Choose a photograph</strong><small>Original image, just as it is</small></>}
         <span className="upload-change">{preview ? "Choose a different photo" : "Browse your device"}</span>
-        <input type="file" accept="image/*" onChange={handleFile} />
+        <input type="file" accept="image/*" onChange={handleFile} required />
       </label>
       <div className="form-grid">
         <label className="form-field"><span>ASSIGN TO MONTH <i>*</i></span><div className="select-wrap"><select value={photoMonth} onChange={(event) => setPhotoMonth(Number(event.target.value))}>{MONTHS.map((name, index) => <option value={index} key={name}>{name}</option>)}</select><ChevronDown size={15} /></div></label>
@@ -710,19 +585,19 @@ function PhotoForm({ memory, month, onSave, onClose }) {
         <label className="form-field form-full"><span>A LITTLE MORE (OPTIONAL)</span><textarea rows="3" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What do you want to remember about this?" maxLength="500" /></label>
       </div>
       {localError && <p className="form-error">{localError}</p>}
-      <div className="form-actions"><span><CircleHelp size={14} /> Saved only on this device</span><button className="primary-button" type="submit"><Check size={15} /> {memory ? "Save changes" : "Keep this memory"}</button></div>
+      <div className="form-actions"><span><CircleHelp size={14} /> Saved only on this device</span><button className="primary-button" type="submit"><Check size={15} /> Keep this memory</button></div>
     </form>
   );
 }
 
-function NoteForm({ note, onSave, onClose }) {
-  const [text, setText] = useState(note?.text || "");
-  return <form className="form-content" onSubmit={(event) => { event.preventDefault(); if (text.trim()) onSave({ text }, note); }}><div className="modal-heading"><div><p className="eyebrow">A FEW WORDS TO KEEP</p><h2>{note ? "Edit your note" : "Write a little note"}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button></div><label className="form-field"><span>YOUR THOUGHT</span><textarea className="note-textarea" rows="6" autoFocus value={text} onChange={(event) => setText(event.target.value)} placeholder="Some things are too small to say out loud, but too good to forget..." maxLength="1000" /></label><div className="form-actions"><span><Pencil size={14} /> Your own words, kept safe</span><button className="primary-button" type="submit"><Check size={15} /> Keep this note</button></div></form>;
+function NoteForm({ onSave, onClose }) {
+  const [text, setText] = useState("");
+  return <form className="form-content" onSubmit={(event) => { event.preventDefault(); if (text.trim()) onSave({ text }); }}><div className="modal-heading"><div><p className="eyebrow">A FEW WORDS TO KEEP</p><h2>Write a little note</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button></div><label className="form-field"><span>YOUR THOUGHT</span><textarea className="note-textarea" rows="6" autoFocus value={text} onChange={(event) => setText(event.target.value)} placeholder="Some things are too small to say out loud, but too good to forget..." maxLength="1000" /></label><div className="form-actions"><span><Pencil size={14} /> Your own words, kept safe</span><button className="primary-button" type="submit"><Check size={15} /> Keep this note</button></div></form>;
 }
 
-function Lightbox({ memory, onClose, onEdit, onDelete, onMove }) {
+function Lightbox({ memory, onClose }) {
   const imageUrl = useObjectUrl(memory.image);
-  return <div className="lightbox-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><button className="lightbox-close" onClick={onClose} aria-label="Close photo"><X size={21} /></button><div className="lightbox-content"><div className="lightbox-image-wrap"><img src={imageUrl} alt={memory.caption || "A saved memory"} /></div><div className="lightbox-details"><p className="eyebrow">{MONTHS[memory.month].toUpperCase()} {memory.year}</p><h2>{memory.caption || "A little moment"}</h2>{memory.date && <p className="lightbox-date">{formatShortDate(memory.date)}</p>}{memory.description && <p className="lightbox-description">{memory.description}</p>}<label className="move-month"><span>MOVE TO MONTH</span><select value={memory.month} onChange={(event) => onMove(event.target.value)}>{MONTHS.map((name, index) => <option value={index} key={name}>{name}</option>)}</select><ChevronDown size={14} /></label><div className="lightbox-actions"><button onClick={onEdit}><Pencil size={14} /> Edit details</button><button onClick={onDelete}><Trash2 size={14} /> Remove photo</button></div></div></div></div>;
+  return <div className="lightbox-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><button className="lightbox-close" onClick={onClose} aria-label="Close photo"><X size={21} /></button><div className="lightbox-content"><div className="lightbox-image-wrap"><img src={imageUrl} alt={memory.caption || "A saved memory"} /></div><div className="lightbox-details"><p className="eyebrow">{MONTHS[memory.month].toUpperCase()} {memory.year}</p><h2>{memory.caption || "A little moment"}</h2>{memory.date && <p className="lightbox-date">{formatShortDate(memory.date)}</p>}{memory.description && <p className="lightbox-description">{memory.description}</p>}</div></div></div>;
 }
 
 export default App;
